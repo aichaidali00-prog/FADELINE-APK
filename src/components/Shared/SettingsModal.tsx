@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bell, Globe, Moon, RotateCcw, ShieldAlert, Sun, Volume2, VolumeX, X, Clock } from 'lucide-react';
+import React from 'react';
+import { Bell, Globe, Moon, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import { useFadeline } from '../../store/useFadelineStore';
 import type { Language } from '../../types/shop';
 
@@ -10,7 +10,6 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) => {
   const {
-    state,
     prefs,
     t,
     syncMode,
@@ -18,12 +17,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     setTheme,
     setLanguage,
     setSoundAlerts,
-    simulateActivateNextScheduled,
-    resetDemoData,
-    clearLeadBarberLockForTest,
   } = useFadeline();
-
-  const [testMessage, setTestMessage] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -32,16 +26,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
     { code: 'en', label: 'English', native: 'English' },
     { code: 'fr', label: 'French', native: 'Français' },
   ];
-
-  const handleActivateScheduled = () => {
-    const activated = simulateActivateNextScheduled();
-    setTestMessage(
-      activated
-        ? 'Scheduled slot activated and moved into live queue.'
-        : 'No scheduled bookings waiting.'
-    );
-    window.setTimeout(() => setTestMessage(null), 3000);
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -179,59 +163,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 </p>
               </div>
             </div>
-          </section>
-
-          {/* Separated Prototype Testing Tools */}
-          <section className="pt-4 border-t border-[#E5E7EB] dark:border-[#262A33]">
-            <p className="text-xs font-semibold text-[#4B5563] dark:text-[#9CA3AF]">
-              {t.prototypeTools}
-            </p>
-            <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF] mt-1 mb-3">
-              {t.prototypeToolsDesc}
-            </p>
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={handleActivateScheduled}
-                disabled={state.scheduledBookings.length === 0}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] text-xs font-semibold flex items-center justify-between hover:border-[#B5891E]/50 dark:hover:border-[#D4AF37]/50 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-[#B5891E] dark:text-[#D4AF37]" />
-                  <span>{t.simulateScheduleNow}</span>
-                </span>
-                <span className="font-mono-num text-[#4B5563] dark:text-[#9CA3AF]">
-                  ({state.scheduledBookings.length})
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  clearLeadBarberLockForTest();
-                  onClose();
-                }}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] text-xs font-semibold flex items-center gap-2 hover:border-[#F59E0B]/50 cursor-pointer"
-              >
-                <ShieldAlert className="w-4 h-4 text-[#F59E0B]" />
-                <span>{t.resetLeadLock}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  resetDemoData();
-                  onClose();
-                }}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/8 text-[#DC2626] dark:text-[#EF4444] text-xs font-semibold flex items-center gap-2 hover:bg-[#EF4444]/15 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>{t.resetDemoData}</span>
-              </button>
-            </div>
-            {testMessage && (
-              <p className="mt-2 text-xs font-medium text-[#10B981]">{testMessage}</p>
-            )}
           </section>
         </div>
       </div>
