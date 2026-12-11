@@ -42,7 +42,13 @@ jobs:
         run: |
           WEB_DIR="dist"
           if [ -d "build" ]; then WEB_DIR="build"; fi
-          npx cap init Fadeline com.fadeline.shop --web-dir="$WEB_DIR"
+          cat <<EOF > capacitor.config.json
+          {
+            "appId": "com.fadeline.shop",
+            "appName": "Fadeline",
+            "webDir": "$WEB_DIR"
+          }
+          EOF
           npx cap add android
           npx cap sync android
 
