@@ -64,6 +64,7 @@ jobs:
 
           if [ -n "$ICON_SRC" ]; then
             echo "Using icon source: $ICON_SRC"
+            export ICON_SRC
             python3 -m pip install -q Pillow
             python3 -c 'import os; from PIL import Image; p=os.environ["ICON_SRC"]; im=Image.open(p).convert("RGBA"); sizes={"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}; [ (os.makedirs(f"android/app/src/main/res/{k}",exist_ok=True), [im.resize((px,px),Image.Resampling.LANCZOS).save(f"android/app/src/main/res/{k}/{fn}","PNG") for fn in ("ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png")]) for k,px in sizes.items() ]; print("Icons generated!")'
           else
