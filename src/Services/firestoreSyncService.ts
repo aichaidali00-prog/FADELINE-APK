@@ -3,8 +3,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocFromServer,
-  getDocs,
   getFirestore,
   limit,
   onSnapshot,
@@ -82,46 +80,6 @@ export function getShopPath(shopId = FIRESTORE_SHOP_ID) {
     completedCol: `shops/${shopId}/completed`,
     notificationsCol: `shops/${shopId}/notifications`,
   };
-}
-
-export async function testAndSeedFirestoreIfNeeded(
-  seedFactory: () => ShopState,
-  shopId = FIRESTORE_SHOP_ID
-): Promise<{ connected: boolean; error?: string }> {
-  const db = getFirestoreDb();
-  if (!db) return { connected: false };
-
-  const paths = getShopPath(shopId);
-  try {
-    const shopRef = doc(db, 'shops', shopId);
-    const snap = await getDocFromServer(shopRef);
-
-    if (!snap.exists()) {
-      const seed = seedFactory();
-      const batch = writeBatch(db);
-      batch.set(shopRef, { ...seed.shop, updatedAt: Date.now() });
-
-      seed.services.forEach((svc) => {
-        batch.set(doc(db, paths.servicesCol, svc.id), svc);
-      });
-      seed.barbers.forEach((barber) => {
-        batch.set(doc(db, paths.barbersCol, barber.id), barber);
-      });
-      seed.liveQueue.forEach((ticket) => {
-        batch.set(doc(db, paths.queueCol, ticket.id), ticket);
-      });
-      seed.completedHistory.forEach((rec) => {
-        batch.set(doc(db, paths.completedCol, rec.id), rec);
-      });
-      await batch.commit();
-    }
-
-    return { connected: true };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    handleFirestoreError(error, FirestoreOperationType.GET, paths.shopDoc);
-    return { connected: false, error: msg };
-  }
 }
 
 export function subscribeToFirestoreShop(
@@ -555,57 +513,6 @@ export async function fsMarkNotificationsRead(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, FirestoreOperationType.UPDATE, paths.notificationsCol);
-  }
-}
-
-export async function fsClearLeadLockForTest(shopId = FIRESTORE_SHOP_ID): Promise<void> {
-  const db = getFirestoreDb();
-  if (!db) return;
-  const paths = getShopPath(shopId);
-
-  try {
-    await updateDoc(doc(db, 'shops', shopId), {
-      leadBarberId: null,
-      actingLeadBarberId: null,
-    });
-  } catch (error) {
-    handleFirestoreError(error, FirestoreOperationType.UPDATE, paths.shopDoc);
-  }
-}
-
-export async function fsResetShopState(
-  freshState: ShopState,
-  shopId = FIRESTORE_SHOP_ID
-): Promise<void> {
-  const db = getFirestoreDb();
-  if (!db) return;
-  const paths = getShopPath(shopId);
-
-  try {
-    const subcollections = [
-      paths.servicesCol,
-      paths.barbersCol,
-      paths.queueCol,
-      paths.scheduledCol,
-      paths.completedCol,
-      paths.notificationsCol,
-    ];
-
-    const batch = writeBatch(db);
-    for (const colPath of subcollections) {
-      const snap = await getDocs(collection(db, colPath));
-      snap.docs.forEach((d) => batch.delete(d.ref));
-    }
-
-    batch.set(doc(db, 'shops', shopId), { ...freshState.shop, updatedAt: Date.now() });
-    freshState.services.forEach((s) => batch.set(doc(db, paths.servicesCol, s.id), s));
-    freshState.barbers.forEach((b) => batch.set(doc(db, paths.barbersCol, b.id), b));
-    freshState.liveQueue.forEach((t) => batch.set(doc(db, paths.queueCol, t.id), t));
-    freshState.completedHistory.forEach((c) => batch.set(doc(db, paths.completedCol, c.id), c));
-
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, FirestoreOperationType.WRITE, paths.shopDoc);
   }
 }
 
