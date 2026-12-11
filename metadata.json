@@ -1,0 +1,6 @@
+{
+  "name": "Fadeline",
+  "description": "Modern multi-barber shop live queue, team delegation, and client grooming app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
