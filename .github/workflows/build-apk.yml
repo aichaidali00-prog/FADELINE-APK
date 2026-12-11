@@ -27,10 +27,15 @@ jobs:
 
       - name: Build web app
         run: |
+          if [ -d "src/Assets" ]; then mv src/Assets src/assets; fi
+          if [ -d "src/Services" ]; then mv src/Services src/services; fi
+          if [ -d "src/Store" ]; then mv src/Store src/store; fi
+          if [ -d "src/Types" ]; then mv src/Types src/types; fi
           if [ -d "src/Components" ]; then mv src/Components src/components; fi
+          if [ -d "src/components/Barber" ]; then mv src/components/Barber src/components/barber; fi
           if [ -d "src/components/Client" ]; then mv src/components/Client src/components/client; fi
           if [ -d "src/components/Shared" ]; then mv src/components/Shared src/components/shared; fi
-          if [ -d "src/Store" ]; then mv src/Store src/store; fi
+          if [ -d "src/i18n" ]; then mv src/i18n src/i18n_tmp && mv src/i18n_tmp src/i18n; fi
           npm run build
 
       - name: Initialize and sync Android
