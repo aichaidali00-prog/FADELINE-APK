@@ -23,11 +23,15 @@ jobs:
       - name: Install dependencies and Capacitor
         run: |
           npm install --legacy-peer-deps
-
           npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
 
       - name: Build web app
-        run: npm run build
+        run: |
+          if [ -d "src/Components" ]; then mv src/Components src/components; fi
+          if [ -d "src/components/Client" ]; then mv src/components/Client src/components/client; fi
+          if [ -d "src/components/Shared" ]; then mv src/components/Shared src/components/shared; fi
+          if [ -d "src/Store" ]; then mv src/Store src/store; fi
+          npm run build
 
       - name: Initialize and sync Android
         run: |
