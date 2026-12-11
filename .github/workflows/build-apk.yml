@@ -65,29 +65,7 @@ jobs:
           if [ -n "$ICON_SRC" ]; then
             echo "Using icon source: $ICON_SRC"
             python3 -m pip install -q Pillow
-            ICON_SRC="$ICON_SRC" python3 - <<'PYEOF'
-import os
-from PIL import Image
-
-icon_path = os.environ["ICON_SRC"]
-sizes = {
-    "mipmap-mdpi": 48,
-    "mipmap-hdpi": 72,
-    "mipmap-xhdpi": 96,
-    "mipmap-xxhdpi": 144,
-    "mipmap-xxxhdpi": 192,
-}
-
-base_img = Image.open(icon_path).convert("RGBA")
-for folder, px in sizes.items():
-    out_dir = os.path.join("android/app/src/main/res", folder)
-    os.makedirs(out_dir, exist_ok=True)
-    resized = base_img.resize((px, px), Image.Resampling.LANCZOS)
-    resized.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
-    resized.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
-    resized.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
-print("Android mipmap icons generated successfully.")
-PYEOF
+            python3 -c 'import os; from PIL import Image; p=os.environ["ICON_SRC"]; im=Image.open(p).convert("RGBA"); sizes={"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}; [ (os.makedirs(f"android/app/src/main/res/{k}",exist_ok=True), [im.resize((px,px),Image.Resampling.LANCZOS).save(f"android/app/src/main/res/{k}/{fn}","PNG") for fn in ("ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png")]) for k,px in sizes.items() ]; print("Icons generated!")'
           else
             echo "No custom app-icon.png found yet; keeping default Android icons."
           fi
