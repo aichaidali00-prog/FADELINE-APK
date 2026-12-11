@@ -3,14 +3,12 @@ import { TRANSLATIONS, type TranslationKeys, pickLocalized } from '../i18n/trans
 import { FIREBASE_CONFIG, isFirebaseConfigured } from '../services/firebaseConfig';
 import {
   fsActivateScheduledToQueue,
-  fsClearLeadLockForTest,
   fsDelegateActingLeadTx,
   fsDeleteQueueTicketWithEffects,
   fsDeleteScheduledBooking,
   fsDeleteServiceAuthorizedTx,
   fsMarkNotificationsRead,
   fsRegisterBarberTx,
-  fsResetShopState,
   fsUpdateBarber,
   fsUpdateQueueTicketAndNotifs,
   fsUpdateShopAuthorizedTx,
@@ -18,10 +16,8 @@ import {
   fsWriteQueueTicketAndNotifs,
   fsWriteScheduledBooking,
   subscribeToFirestoreShop,
-  testAndSeedFirestoreIfNeeded,
 } from '../services/firestoreSyncService';
 import {
-  createSeedState,
   loadDevicePreferences,
   playAlertBeep,
   saveDevicePreferences,
@@ -30,7 +26,6 @@ import {
 import type {
   AppNotification,
   AppRole,
-  BarberAvailability,
   BarberProfile,
   BarberRole,
   CompletedCutRecord,
@@ -132,11 +127,6 @@ interface FadelineContextValue {
   notifyOnMyWay: (ticketId: string) => void;
   cancelClientTicket: (ticketId: string) => void;
   cancelScheduledBooking: (bookingId: string) => void;
-
-  // Prototype Testing Tools (Cleanly separated)
-  simulateActivateNextScheduled: () => boolean;
-  resetDemoData: () => void;
-  clearLeadBarberLockForTest: () => void;
 }
 
 const FadelineContext = createContext<FadelineContextValue | null>(null);
@@ -233,30 +223,22 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return unsub;
     }
 
-    let unsubFirestore = () => {};
     let cancelled = false;
-
-    testAndSeedFirestoreIfNeeded(createSeedState).then((res) => {
-      if (cancelled) return;
-      if (!res.connected) {
-        setSyncMode('error');
+    const unsubFirestore = subscribeToFirestoreShop(
+      state,
+      (updater) => {
+        setState((prev) => {
+          const next = updater(prev);
+          shopSyncAdapter.saveState(next);
+          return next;
+        });
+      },
+      (status) => {
+        if (cancelled) return;
+        if (status.connected) setSyncMode('firebase');
+        else if (status.error) setSyncMode('error');
       }
-      unsubFirestore = subscribeToFirestoreShop(
-        state,
-        (updater) => {
-          setState((prev) => {
-            const next = updater(prev);
-            shopSyncAdapter.saveState(next);
-            return next;
-          });
-        },
-        (status) => {
-          if (cancelled) return;
-          if (status.connected) setSyncMode('firebase');
-          else if (status.error) setSyncMode('error');
-        }
-      );
-    });
+    );
 
     return () => {
       cancelled = true;
@@ -1252,38 +1234,6 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState, firebaseEnabled]
   );
 
-  // Prototype Testing Tools
-  const simulateActivateNextScheduled = useCallback(() => {
-    const first = state.scheduledBookings[0];
-    if (!first) return false;
-    return activateScheduledItem(first.id);
-  }, [activateScheduledItem, state.scheduledBookings]);
-
-  const resetDemoData = useCallback(() => {
-    const fresh = shopSyncAdapter.resetState();
-    setState(fresh);
-    updatePrefs((p) => ({ ...p, signedInBarberId: null }));
-    setAppRole('landing');
-    if (firebaseEnabled) {
-      void fsResetShopState(fresh);
-    }
-  }, [firebaseEnabled, updatePrefs]);
-
-  const clearLeadBarberLockForTest = useCallback(() => {
-    commitState((prev) => ({
-      ...prev,
-      shop: {
-        ...prev.shop,
-        leadBarberId: null,
-        actingLeadBarberId: null,
-      },
-    }));
-    updatePrefs((p) => ({ ...p, signedInBarberId: null }));
-    if (firebaseEnabled) {
-      void fsClearLeadLockForTest();
-    }
-  }, [commitState, firebaseEnabled, updatePrefs]);
-
   const t = TRANSLATIONS[prefs.language];
   const localize = useCallback(
     (text: { en: string; ar: string; fr: string }) => pickLocalized(text, prefs.language),
@@ -1336,9 +1286,6 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     notifyOnMyWay,
     cancelClientTicket,
     cancelScheduledBooking,
-    simulateActivateNextScheduled,
-    resetDemoData,
-    clearLeadBarberLockForTest,
   };
 
   return <FadelineContext.Provider value={value}>{children}</FadelineContext.Provider>;
