@@ -46,16 +46,24 @@ jobs:
           {
             "appId": "com.fadeline.shop",
             "appName": "Fadeline",
-            "webDir": "$WEB_DIR"
+            "webDir": "$WEB_DIR",
+            "plugins": {
+              "SplashScreen": {
+                "launchShowDuration": 0,
+                "launchAutoHide": true,
+                "backgroundColor": "#0F1115",
+                "showSpinner": false
+              }
+            }
           }
           EOF
           npx cap add android
           npx cap sync android
 
-      - name: Generate Android app icons from custom icon if present
+      - name: Generate Android app icons and splash from custom asset if present
         run: |
           ICON_SRC=""
-          for candidate in "public/app-icon.png" "app-icon.png" "src/assets/app-icon.png" "src/assets/images/app-icon.png"; do
+          for candidate in "public/app-icon.png" "app-icon.png" "src/assets/app-icon.png" "src/assets/images/app-icon.png" "public/splash.png" "splash.png"; do
             if [ -f "$candidate" ]; then
               ICON_SRC="$candidate"
               break
@@ -63,12 +71,54 @@ jobs:
           done
 
           if [ -n "$ICON_SRC" ]; then
-            echo "Using icon source: $ICON_SRC"
+            echo "Using asset source: $ICON_SRC"
             export ICON_SRC
             python3 -m pip install -q Pillow
-            python3 -c 'import os; from PIL import Image; p=os.environ["ICON_SRC"]; im=Image.open(p).convert("RGBA"); sizes={"mipmap-mdpi":48,"mipmap-hdpi":72,"mipmap-xhdpi":96,"mipmap-xxhdpi":144,"mipmap-xxxhdpi":192}; [ (os.makedirs(f"android/app/src/main/res/{k}",exist_ok=True), [im.resize((px,px),Image.Resampling.LANCZOS).save(f"android/app/src/main/res/{k}/{fn}","PNG") for fn in ("ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png")]) for k,px in sizes.items() ]; print("Icons generated!")'
+            python3 -c '
+import os
+from PIL import Image
+
+p = os.environ["ICON_SRC"]
+im = Image.open(p).convert("RGBA")
+
+sizes = {
+    "mipmap-mdpi": 48,
+    "mipmap-hdpi": 72,
+    "mipmap-xhdpi": 96,
+    "mipmap-xxhdpi": 144,
+    "mipmap-xxxhdpi": 192,
+}
+for folder, px in sizes.items():
+    out_dir = f"android/app/src/main/res/{folder}"
+    os.makedirs(out_dir, exist_ok=True)
+    resized = im.resize((px, px), Image.Resampling.LANCZOS)
+    for fn in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+        resized.save(f"{out_dir}/{fn}", "PNG")
+
+splash_sizes = {
+    "drawable": (480, 800),
+    "drawable-port-mdpi": (320, 480),
+    "drawable-port-hdpi": (480, 800),
+    "drawable-port-xhdpi": (720, 1280),
+    "drawable-port-xxhdpi": (1080, 1920),
+    "drawable-port-xxxhdpi": (1440, 2560),
+}
+mark_size = 220
+mark = im.resize((mark_size, mark_size), Image.Resampling.LANCZOS)
+for folder, (w, h) in splash_sizes.items():
+    out_dir = f"android/app/src/main/res/{folder}"
+    os.makedirs(out_dir, exist_ok=True)
+    canvas = Image.new("RGBA", (w, h), (15, 17, 21, 255))
+    scale = min(w, h) / 1080.0
+    m_px = max(96, int(mark_size * scale))
+    m_img = im.resize((m_px, m_px), Image.Resampling.LANCZOS)
+    canvas.paste(m_img, ((w - m_px) // 2, (h - m_px) // 2), m_img)
+    canvas.save(f"{out_dir}/splash.png", "PNG")
+
+print("Icons and splash generated!")
+'
           else
-            echo "No custom app-icon.png found yet; keeping default Android icons."
+            echo "No custom asset found yet; keeping default Android icons."
           fi
 
       - name: Build APK
