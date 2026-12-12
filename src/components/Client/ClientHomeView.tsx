@@ -36,6 +36,10 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
   const clientsAhead = Math.max(0, activeTicketIndex);
   const ticketPos = activeTicketIndex + 1;
 
+  const shopDisplayName = state.shop.name.trim() || 'Fadeline';
+  const activeServices = state.services.filter((s) => s.active);
+  const canPlaceNewBooking = state.barbers.length > 0 && activeServices.length > 0;
+
   const statusDescription =
     state.shop.status === 'open'
       ? t.statusOpenDesc
@@ -43,12 +47,13 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
       ? t.statusTempClosedDesc
       : t.statusClosedDesc;
 
-  const bookingCtaDesc =
-    state.shop.status === 'open'
-      ? t.bookJoinDescOpen
-      : state.shop.status === 'temp_closed'
-      ? t.bookJoinDescTempClosed
-      : t.bookJoinDescClosed;
+  const bookingCtaDesc = !canPlaceNewBooking
+    ? 'سيظهر الحجز بمجرد تسجيل الحلاقين وإضافة الخدمات للصالون.'
+    : state.shop.status === 'open'
+    ? t.bookJoinDescOpen
+    : state.shop.status === 'temp_closed'
+    ? t.bookJoinDescTempClosed
+    : t.bookJoinDescClosed;
 
   return (
     <div className="space-y-6">
@@ -56,13 +61,13 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
       <section className="rounded-3xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <Avatar src={state.shop.photoUrl} alt={state.shop.name} size="xl" rounded="2xl" />
+            <Avatar src={state.shop.photoUrl} alt={shopDisplayName} size="xl" rounded="2xl" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="font-display text-2xl font-bold text-[#111827] dark:text-[#F3F4F6]">
-                  {state.shop.name}
+                  {shopDisplayName}
                 </h1>
-                <ShopStatusBadge />
+                {state.shop.code.trim() && <ShopStatusBadge />}
               </div>
               <p className="text-xs sm:text-sm text-[#4B5563] dark:text-[#9CA3AF] mt-1">
                 {statusDescription}
@@ -151,14 +156,15 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
 
         <button
           type="button"
+          disabled={!hasAnyActiveClientRequest && !canPlaceNewBooking}
           onClick={() => {
             if (hasAnyActiveClientRequest) {
               onGoToBookings();
-            } else {
+            } else if (canPlaceNewBooking) {
               onOpenBooking();
             }
           }}
-          className="min-h-[48px] px-6 py-3 rounded-xl bg-[#B5891E] dark:bg-[#D4AF37] text-white dark:text-[#0F1115] text-sm font-bold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+          className="min-h-[48px] px-6 py-3 rounded-xl bg-[#B5891E] dark:bg-[#D4AF37] text-white dark:text-[#0F1115] text-sm font-bold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <span>{hasAnyActiveClientRequest ? t.activeTicketExistsCta : t.bookJoinCta}</span>
           <ArrowRight className="w-4 h-4 rtl:rotate-180" />
@@ -172,71 +178,79 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
           <h2 className="font-display text-lg font-bold text-[#111827] dark:text-[#F3F4F6]">
             {t.barbersTeamHeading}
           </h2>
-          <div className="space-y-2.5">
-            {state.barbers.map((barber) => {
-              const role = getBarberRole(barber.id);
-              const qCount = getBarberQueue(barber.id).length;
 
-              const roleLabel =
-                role === 'lead'
-                  ? t.roleLead
-                  : role === 'acting_lead'
-                  ? t.roleActingLead
-                  : t.roleTeam;
+          {state.barbers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] p-6 text-center text-xs sm:text-sm text-[#4B5563] dark:text-[#9CA3AF]">
+              لا يوجد حلاقون متاحون في الطاقم حالياً.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {state.barbers.map((barber) => {
+                const role = getBarberRole(barber.id);
+                const qCount = getBarberQueue(barber.id).length;
 
-              const availLabel =
-                barber.availability === 'available'
-                  ? t.availAvailable
-                  : barber.availability === 'busy'
-                  ? t.availBusy
-                  : t.availOnBreak;
+                const roleLabel =
+                  role === 'lead'
+                    ? t.roleLead
+                    : role === 'acting_lead'
+                    ? t.roleActingLead
+                    : t.roleTeam;
 
-              const availColor =
-                barber.availability === 'available'
-                  ? 'text-[#059669] dark:text-[#10B981]'
-                  : barber.availability === 'busy'
-                  ? 'text-[#B5891E] dark:text-[#D4AF37]'
-                  : 'text-[#D97706] dark:text-[#F59E0B]';
+                const availLabel =
+                  barber.availability === 'available'
+                    ? t.availAvailable
+                    : barber.availability === 'busy'
+                    ? t.availBusy
+                    : t.availOnBreak;
 
-              return (
-                <button
-                  key={barber.id}
-                  type="button"
-                  onClick={() => {
-                    if (hasAnyActiveClientRequest) {
-                      onGoToBookings();
-                    } else {
-                      onOpenBooking(barber.id);
-                    }
-                  }}
-                  className="w-full min-h-[72px] p-4 rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] hover:border-[#B5891E] dark:hover:border-[#D4AF37] transition-colors flex items-center justify-between gap-3 text-start cursor-pointer"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <Avatar src={barber.photoUrl} alt={barber.name} size="md" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#111827] dark:text-[#F3F4F6] truncate">
-                        {barber.name}
+                const availColor =
+                  barber.availability === 'available'
+                    ? 'text-[#059669] dark:text-[#10B981]'
+                    : barber.availability === 'busy'
+                    ? 'text-[#B5891E] dark:text-[#D4AF37]'
+                    : 'text-[#D97706] dark:text-[#F59E0B]';
+
+                return (
+                  <button
+                    key={barber.id}
+                    type="button"
+                    disabled={!hasAnyActiveClientRequest && activeServices.length === 0}
+                    onClick={() => {
+                      if (hasAnyActiveClientRequest) {
+                        onGoToBookings();
+                      } else if (activeServices.length > 0) {
+                        onOpenBooking(barber.id);
+                      }
+                    }}
+                    className="w-full min-h-[72px] p-4 rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] hover:border-[#B5891E] dark:hover:border-[#D4AF37] transition-colors flex items-center justify-between gap-3 text-start cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <Avatar src={barber.photoUrl} alt={barber.name} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#111827] dark:text-[#F3F4F6] truncate">
+                          {barber.name}
+                        </p>
+                        <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>{roleLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className={`font-semibold ${availColor}`}>{availLabel}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="text-end shrink-0">
+                      <p className="font-mono-num text-base font-bold text-[#B5891E] dark:text-[#D4AF37]">
+                        {qCount}
                       </p>
-                      <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF] mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        <span>{roleLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className={`font-semibold ${availColor}`}>{availLabel}</span>
+                      <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF]">
+                        {t.clientsAheadShort}
                       </p>
                     </div>
-                  </div>
-
-                  <div className="text-end shrink-0">
-                    <p className="font-mono-num text-base font-bold text-[#B5891E] dark:text-[#D4AF37]">
-                      {qCount}
-                    </p>
-                    <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF]">
-                      {t.clientsAheadShort}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Services & Prices */}
@@ -250,10 +264,13 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
             </span>
           </div>
 
-          <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] divide-y divide-[#E5E7EB] dark:divide-[#262A33]">
-            {state.services
-              .filter((s) => s.active)
-              .map((svc) => (
+          {activeServices.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] p-6 text-center text-xs sm:text-sm text-[#4B5563] dark:text-[#9CA3AF]">
+              لا توجد خدمات مفعلة حالياً.
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] divide-y divide-[#E5E7EB] dark:divide-[#262A33]">
+              {activeServices.map((svc) => (
                 <div
                   key={svc.id}
                   className="px-4 py-3.5 flex items-center justify-between gap-3"
@@ -270,7 +287,8 @@ export const ClientHomeView: React.FC<ClientHomeViewProps> = ({
                   </span>
                 </div>
               ))}
-          </div>
+            </div>
+          )}
         </section>
       </div>
     </div>
