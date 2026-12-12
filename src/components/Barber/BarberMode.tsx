@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ListOrdered, SlidersHorizontal, UserCircle2, Users } from 'lucide-react';
+import { ArrowRight, ListOrdered, SlidersHorizontal, UserCircle2, Users } from 'lucide-react';
 import { useFadeline } from '../../store/useFadelineStore';
 import { BarberAuthScreen } from './BarberAuthScreen';
 import { BarberProfileView } from './BarberProfileView';
@@ -10,11 +10,23 @@ import { ShopTeamView } from './ShopTeamView';
 type BarberTab = 'queue' | 'team' | 'control' | 'profile';
 
 export const BarberMode: React.FC = () => {
-  const { currentBarber, t } = useFadeline();
+  const { currentBarber, setAppRole, t } = useFadeline();
   const [activeTab, setActiveTab] = useState<BarberTab>('queue');
 
   if (!currentBarber) {
-    return <BarberAuthScreen />;
+    return (
+      <div className="max-w-5xl mx-auto px-4 pt-4">
+        <button
+          type="button"
+          onClick={() => setAppRole('landing')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6] transition-colors cursor-pointer mb-2"
+        >
+          <ArrowRight className="w-4 h-4 rtl:rotate-0 ltr:rotate-180" />
+          <span>{t.backToRoles}</span>
+        </button>
+        <BarberAuthScreen />
+      </div>
+    );
   }
 
   const tabs: { key: BarberTab; label: string; icon: React.ReactNode }[] = [
