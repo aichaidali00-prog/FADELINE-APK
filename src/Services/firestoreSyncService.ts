@@ -100,7 +100,6 @@ export function subscribeToFirestoreShop(
 
   const unsubscribers: (() => void)[] = [];
 
-  // 1. Shop document listener: shops/{shopId}
   unsubscribers.push(
     onSnapshot(
       doc(db, 'shops', shopId),
@@ -123,7 +122,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 2. Services subcollection: shops/{shopId}/services/{serviceId}
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.servicesCol), limit(50)),
@@ -136,7 +134,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 3. Barbers subcollection: shops/{shopId}/barbers/{barberId}
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.barbersCol), orderBy('joinedAt', 'asc'), limit(30)),
@@ -149,7 +146,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 4. Live queue subcollection: shops/{shopId}/queue/{ticketId}
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.queueCol), orderBy('createdAt', 'asc'), limit(150)),
@@ -162,7 +158,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 5. Scheduled bookings subcollection
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.scheduledCol), orderBy('scheduledTimestamp', 'asc'), limit(100)),
@@ -178,7 +173,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 6. Completed history subcollection
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.completedCol), orderBy('completedAt', 'desc'), limit(150)),
@@ -194,7 +188,6 @@ export function subscribeToFirestoreShop(
     )
   );
 
-  // 7. Isolated notifications subcollection
   unsubscribers.push(
     onSnapshot(
       query(collection(db, paths.notificationsCol), orderBy('createdAt', 'desc'), limit(80)),
@@ -215,10 +208,6 @@ export function subscribeToFirestoreShop(
     unsubscribers.forEach((u) => u());
   };
 }
-
-// ============================================================================
-// ATOMIC FIRESTORE MUTATIONS & TRANSACTIONS
-// ============================================================================
 
 export async function fsRegisterBarberTx(
   newBarber: BarberProfile,
@@ -548,4 +537,20 @@ export async function fsDeleteScheduledBooking(
 export async function fsMarkNotificationsRead(
   notificationIds: string[],
   shopId = FIRESTORE_SHOP_ID
-):
+): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db || notificationIds.length === 0) return;
+  const paths = getShopPath(shopId);
+
+  try {
+    const batch = writeBatch(db);
+    notificationIds.forEach((id) => {
+      batch.update(doc(db, paths.notificationsCol, id), { read: true });
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, FirestoreOperationType.UPDATE, paths.notificationsCol);
+  }
+}
+
+export { setDoc };
