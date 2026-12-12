@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crown, Shield, ShieldOff } from 'lucide-react';
+import { Check, Crown, Shield, ShieldOff, UserCheck, X } from 'lucide-react';
 import { useFadeline } from '../../store/useFadelineStore';
 import { Avatar } from '../shared/Avatar';
 
@@ -7,16 +7,23 @@ export const ShopTeamView: React.FC = () => {
   const {
     state,
     currentBarber,
+    pendingJoinBarbers,
+    canEditShop,
     t,
     getBarberRole,
     getBarberQueue,
     assignActingLead,
     revokeActingLead,
+    approveBarberJoinRequest,
+    rejectBarberJoinRequest,
   } = useFadeline();
 
   if (!currentBarber) return null;
 
   const isCurrentLead = state.shop.leadBarberId === currentBarber.id;
+  const canManageJoinRequests = canEditShop(currentBarber.id);
+  const approvedBarbers = state.barbers.filter((b) => b.approvalStatus !== 'pending');
+
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const todayMs = startOfToday.getTime();
@@ -37,6 +44,66 @@ export const ShopTeamView: React.FC = () => {
         </div>
       </section>
 
+      {/* Pending Team Join Requests for Lead / Acting Lead */}
+      {canManageJoinRequests && pendingJoinBarbers.length > 0 && (
+        <section className="rounded-2xl border-2 border-[#B5891E]/55 dark:border-[#D4AF37]/55 bg-[#FFFFFF] dark:bg-[#181B20] p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-[#B5891E] dark:text-[#D4AF37]" />
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#111827] dark:text-[#F3F4F6]">
+                طلبات انضمام حلاقين بانتظار الموافقة
+              </h2>
+            </div>
+            <span className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#B5891E]/12 dark:bg-[#D4AF37]/15 text-[#B5891E] dark:text-[#D4AF37]">
+              {pendingJoinBarbers.length}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {pendingJoinBarbers.map((reqBarber) => (
+              <div
+                key={reqBarber.id}
+                className="p-3 rounded-xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar src={reqBarber.photoUrl} alt={reqBarber.name} size="md" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#111827] dark:text-[#F3F4F6] truncate">
+                      {reqBarber.name}
+                    </p>
+                    <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF]">
+                      طلب انضمام كحلاق ثانوي بالكود{' '}
+                      <span className="font-mono-num font-semibold text-[#B5891E] dark:text-[#D4AF37]">
+                        {state.shop.code}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => approveBarberJoinRequest(reqBarber.id)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>موافقة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rejectBarberJoinRequest(reqBarber.id)}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 text-[#DC2626] dark:text-[#EF4444] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#EF4444]/15 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>رفض</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Delegation Authority Info */}
       <section className="rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] px-4 py-3 text-xs text-[#4B5563] dark:text-[#9CA3AF] flex items-center gap-2.5">
         <Shield className="w-4 h-4 text-[#B5891E] dark:text-[#D4AF37] shrink-0" />
@@ -46,7 +113,7 @@ export const ShopTeamView: React.FC = () => {
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {state.barbers.map((barber) => {
+        {approvedBarbers.map((barber) => {
           const role = getBarberRole(barber.id);
           const queue = getBarberQueue(barber.id);
           const activeChair = queue[0] ?? null;
