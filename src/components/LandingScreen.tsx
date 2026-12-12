@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Clock, Scissors, User } from 'lucide-react';
+import { ArrowRight, Clock, Scissors, Sparkles, User } from 'lucide-react';
 import { useFadeline } from '../store/useFadelineStore';
 import { Avatar } from './shared/Avatar';
 import { ShopStatusBadge } from './shared/ShopStatusBadge';
@@ -9,6 +9,9 @@ export const LandingScreen: React.FC = () => {
 
   const totalWaiting = state.liveQueue.length;
   const activeBarbersCount = state.barbers.filter((b) => b.availability !== 'on_break').length;
+  const shopName = state.shop.name.trim() || 'Fadeline';
+  const shopAddress = localize(state.shop.address).trim();
+  const hasShopCode = Boolean(state.shop.code.trim());
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-8 sm:py-12">
@@ -16,31 +19,42 @@ export const LandingScreen: React.FC = () => {
       <section className="rounded-3xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
-            <Avatar src={state.shop.photoUrl} alt={state.shop.name} size="xl" rounded="2xl" />
+            <Avatar src={state.shop.photoUrl} alt={shopName} size="xl" rounded="2xl" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#111827] dark:text-[#F3F4F6]">
-                  {state.shop.name}
+                  {shopName}
                 </h1>
-                <ShopStatusBadge />
+                {hasShopCode && <ShopStatusBadge />}
               </div>
               <p className="mt-1 text-sm text-[#4B5563] dark:text-[#9CA3AF]">
                 {t.tagline}
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563] dark:text-[#9CA3AF]">
-                <span>
-                  {t.shopCode}:{' '}
-                  <strong className="font-mono-num text-[#B5891E] dark:text-[#D4AF37]">
-                    {state.shop.code}
-                  </strong>
-                </span>
+                {hasShopCode ? (
+                  <span>
+                    {t.shopCode}:{' '}
+                    <strong className="font-mono-num text-[#B5891E] dark:text-[#D4AF37]">
+                      {state.shop.code}
+                    </strong>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[#B5891E] dark:text-[#D4AF37] font-medium">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    جاهز لإنشاء صالون جديد أو الانضمام بكود
+                  </span>
+                )}
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-mono-num">
                   <Clock className="w-3.5 h-3.5" />
                   {state.shop.openTime} – {state.shop.closeTime}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>{localize(state.shop.address)}</span>
+                {shopAddress && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{shopAddress}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
