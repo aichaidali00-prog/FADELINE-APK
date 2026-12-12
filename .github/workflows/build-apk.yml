@@ -74,7 +74,7 @@ jobs:
             echo "Using asset source: $ICON_SRC"
             export ICON_SRC
             python3 -m pip install -q Pillow
-            python3 -c '
+            cat << 'PYEOF' > generate_assets.py
 import os
 from PIL import Image
 
@@ -104,7 +104,6 @@ splash_sizes = {
     "drawable-port-xxxhdpi": (1440, 2560),
 }
 mark_size = 220
-mark = im.resize((mark_size, mark_size), Image.Resampling.LANCZOS)
 for folder, (w, h) in splash_sizes.items():
     out_dir = f"android/app/src/main/res/{folder}"
     os.makedirs(out_dir, exist_ok=True)
@@ -116,7 +115,9 @@ for folder, (w, h) in splash_sizes.items():
     canvas.save(f"{out_dir}/splash.png", "PNG")
 
 print("Icons and splash generated!")
-'
+PYEOF
+            python3 generate_assets.py
+            rm -f generate_assets.py
           else
             echo "No custom asset found yet; keeping default Android icons."
           fi
