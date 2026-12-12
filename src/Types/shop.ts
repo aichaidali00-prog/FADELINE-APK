@@ -5,6 +5,7 @@ export type AppRole = 'landing' | 'client' | 'barber';
 export type ShopStatus = 'open' | 'temp_closed' | 'closed';
 export type BarberAvailability = 'available' | 'busy' | 'on_break';
 export type BarberRole = 'lead' | 'acting_lead' | 'team';
+export type BarberApprovalStatus = 'approved' | 'pending';
 
 export interface LocalizedText {
   en: string;
@@ -25,6 +26,7 @@ export interface BarberProfile {
   photoUrl: string;
   availability: BarberAvailability;
   joinedAt: number;
+  approvalStatus?: BarberApprovalStatus;
 }
 
 export interface ServiceSnapshotItem {
@@ -74,6 +76,7 @@ export interface AppNotification {
   recipientType: 'barber' | 'client';
   recipientBarberId?: string;
   recipientClientId?: string;
+  relatedBarberId?: string;
   title: LocalizedText;
   message: LocalizedText;
   createdAt: number;
@@ -84,7 +87,8 @@ export interface AppNotification {
     | 'queue_cancel'
     | 'queue_skip'
     | 'shop_status'
-    | 'schedule';
+    | 'schedule'
+    | 'join_request';
 }
 
 export interface ShopConfig {
