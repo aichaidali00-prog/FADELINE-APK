@@ -9,6 +9,7 @@ import {
   fsDeleteServiceAuthorizedTx,
   fsMarkNotificationsRead,
   fsRegisterBarberTx,
+  fsResolveJoinRequest,
   fsUpdateBarber,
   fsUpdateQueueTicketAndNotifs,
   fsUpdateShopAuthorizedTx,
@@ -73,6 +74,7 @@ interface FadelineContextValue {
   getBarberQueue: (barberId: string) => QueueTicket[];
   getFastestAvailableBarber: () => BarberProfile | null;
   currentBarber: BarberProfile | null;
+  pendingJoinBarbers: BarberProfile[];
 
   // Client active state
   clientActiveLiveTicket: QueueTicket | null;
@@ -95,7 +97,9 @@ interface FadelineContextValue {
     photoUrl: string;
     claimLead: boolean;
     customShopSetup?: Partial<Pick<ShopConfig, 'name' | 'leadPhone' | 'openTime' | 'closeTime'>>;
-  }) => { ok: boolean; error?: string; barberId?: string };
+  }) => { ok: boolean; error?: string; barberId?: string; pending?: boolean };
+  approveBarberJoinRequest: (barberId: string) => void;
+  rejectBarberJoinRequest: (barberId: string) => void;
 
   // Barber Actions
   updateBarberProfile: (
@@ -133,6 +137,10 @@ const FadelineContext = createContext<FadelineContextValue | null>(null);
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function isApprovedBarber(barber: BarberProfile): boolean {
+  return barber.approvalStatus !== 'pending';
 }
 
 function buildPromotionNotifications(
@@ -268,6 +276,16 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
+  const approvedBarbers = useMemo(
+    () => state.barbers.filter(isApprovedBarber),
+    [state.barbers]
+  );
+
+  const pendingJoinBarbers = useMemo(
+    () => state.barbers.filter((b) => b.approvalStatus === 'pending'),
+    [state.barbers]
+  );
+
   // Scheduled slot auto-activator (checks every 4 seconds)
   const activateScheduledItem = useCallback(
     (bookingId?: string): boolean => {
@@ -278,7 +296,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!target) return false;
 
-      const barber = state.barbers.find((b) => b.id === target.barberId);
+      const barber = approvedBarbers.find((b) => b.id === target.barberId);
       const barberQueueBefore = state.liveQueue.filter((t) => t.barberId === target.barberId);
       const newPos = barberQueueBefore.length + 1;
 
@@ -349,7 +367,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       return true;
     },
-    [commitState, firebaseEnabled, state.barbers, state.liveQueue, state.scheduledBookings]
+    [approvedBarbers, commitState, firebaseEnabled, state.liveQueue, state.scheduledBookings]
   );
 
   useEffect(() => {
@@ -361,7 +379,9 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const currentBarber = useMemo(() => {
     if (!prefs.signedInBarberId) return null;
-    return state.barbers.find((b) => b.id === prefs.signedInBarberId) ?? null;
+    const found = state.barbers.find((b) => b.id === prefs.signedInBarberId) ?? null;
+    if (!found || found.approvalStatus === 'pending') return null;
+    return found;
   }, [state.barbers, prefs.signedInBarberId]);
 
   const getBarberRole = useCallback(
@@ -392,8 +412,8 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const getFastestAvailableBarber = useCallback((): BarberProfile | null => {
-    const candidates = state.barbers.filter((b) => b.availability !== 'on_break');
-    const pool = candidates.length > 0 ? candidates : state.barbers;
+    const candidates = approvedBarbers.filter((b) => b.availability !== 'on_break');
+    const pool = candidates.length > 0 ? candidates : approvedBarbers;
     if (pool.length === 0) return null;
 
     return [...pool].sort((a, b) => {
@@ -404,7 +424,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (aCount !== bCount) return aCount - bCount;
       return aAvailScore - bAvailScore;
     })[0];
-  }, [state.barbers, state.liveQueue]);
+  }, [approvedBarbers, state.liveQueue]);
 
   // Client active ticket & scheduled booking (strictly single active request check)
   const clientActiveLiveTicket = useMemo(() => {
@@ -521,7 +541,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updatePrefs]
   );
 
-  // Barber Auth
+  // Barber Auth & Join Requests
   const signInBarberProfile = useCallback(
     (barberId: string) => {
       updatePrefs((p) => ({ ...p, signedInBarberId: barberId }));
@@ -542,23 +562,62 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       customShopSetup?: Partial<Pick<ShopConfig, 'name' | 'leadPhone' | 'openTime' | 'closeTime'>>;
     }) => {
       const cleanedCode = params.shopCode.trim().toUpperCase();
-      if (cleanedCode !== state.shop.code.trim().toUpperCase()) {
+      const storedCode = state.shop.code.trim().toUpperCase();
+      const isInitialSetup = !storedCode && state.shop.leadBarberId === null;
+
+      if (!isInitialSetup && cleanedCode !== storedCode) {
         return { ok: false, error: 'INVALID_CODE' };
       }
+      if (!cleanedCode) {
+        return { ok: false, error: 'INVALID_CODE' };
+      }
+
       const trimmedName = params.name.trim();
       if (!trimmedName) {
         return { ok: false, error: 'NAME_REQUIRED' };
       }
 
       const newId = makeId('barber');
+      const canClaimLead = state.shop.leadBarberId === null && params.claimLead;
+      const needsLeadApproval = state.shop.leadBarberId !== null && !canClaimLead;
+
       const newBarber: BarberProfile = {
         id: newId,
         name: trimmedName,
         photoUrl: params.photoUrl,
         availability: 'available',
         joinedAt: Date.now(),
+        approvalStatus: needsLeadApproval ? 'pending' : 'approved',
       };
-      const canClaimLead = state.shop.leadBarberId === null && params.claimLead;
+
+      const joinRequestNotif: AppNotification | null =
+        needsLeadApproval && state.shop.leadBarberId
+          ? {
+              id: makeId('notif'),
+              recipientType: 'barber',
+              recipientBarberId: state.shop.leadBarberId,
+              relatedBarberId: newId,
+              title: {
+                en: 'Team Join Request',
+                ar: 'طلب انضمام حلاق جديد',
+                fr: "Demande d'Ajout à l'Équipe",
+              },
+              message: {
+                en: `${trimmedName} requested to join shop ${cleanedCode}. Approve or reject in Team.`,
+                ar: `طلب ${trimmedName} الانضمام إلى الصالون (${cleanedCode}). وافق أو ارفض من قسم الطاقم.`,
+                fr: `${trimmedName} a demandé à rejoindre le salon (${cleanedCode}).`,
+              },
+              createdAt: Date.now(),
+              read: false,
+              category: 'join_request',
+            }
+          : null;
+
+      const shopPatch: Partial<ShopConfig> = {
+        ...(isInitialSetup ? { code: cleanedCode } : {}),
+        ...(canClaimLead && params.customShopSetup ? params.customShopSetup : {}),
+        ...(canClaimLead ? { leadBarberId: newId } : {}),
+      };
 
       commitState((prev) => {
         const allowLead = prev.shop.leadBarberId === null && params.claimLead;
@@ -566,10 +625,16 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...prev,
           shop: {
             ...prev.shop,
+            ...(!prev.shop.code.trim() && prev.shop.leadBarberId === null
+              ? { code: cleanedCode }
+              : {}),
             ...(allowLead && params.customShopSetup ? params.customShopSetup : {}),
             leadBarberId: allowLead ? newId : prev.shop.leadBarberId,
           },
           barbers: [...prev.barbers, newBarber],
+          notifications: joinRequestNotif
+            ? [joinRequestNotif, ...prev.notifications].slice(0, 80)
+            : prev.notifications,
         };
       });
 
@@ -577,14 +642,97 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void fsRegisterBarberTx(
           newBarber,
           canClaimLead,
-          canClaimLead ? params.customShopSetup : undefined
+          Object.keys(shopPatch).length > 0 ? shopPatch : undefined,
+          joinRequestNotif
         );
       }
 
-      updatePrefs((p) => ({ ...p, signedInBarberId: newId }));
-      return { ok: true, barberId: newId };
+      if (!needsLeadApproval) {
+        updatePrefs((p) => ({ ...p, signedInBarberId: newId }));
+        return { ok: true, barberId: newId, pending: false };
+      }
+
+      return { ok: true, barberId: newId, pending: true };
     },
     [commitState, firebaseEnabled, state.shop.code, state.shop.leadBarberId, updatePrefs]
+  );
+
+  const approveBarberJoinRequest = useCallback(
+    (barberId: string) => {
+      if (!canEditShop(prefs.signedInBarberId)) return;
+      const target = state.barbers.find((b) => b.id === barberId);
+      if (!target) return;
+
+      const barberNotif: AppNotification = {
+        id: makeId('notif'),
+        recipientType: 'barber',
+        recipientBarberId: barberId,
+        title: {
+          en: 'Join Request Approved',
+          ar: 'تمت الموافقة على طلب الانضمام',
+          fr: 'Demande Approuvée',
+        },
+        message: {
+          en: `Welcome to ${state.shop.name || 'the shop'}! You can now sign in to your barber account.`,
+          ar: `مرحباً بك في ${state.shop.name || 'الصالون'}! يمكنك الآن تسجيل الدخول إلى حسابك.`,
+          fr: `Bienvenue dans ${state.shop.name || 'le salon'} ! Vous pouvez maintenant vous connecter.`,
+        },
+        createdAt: Date.now(),
+        read: false,
+        category: 'join_request',
+      };
+
+      commitState((prev) => ({
+        ...prev,
+        barbers: prev.barbers.map((b) =>
+          b.id === barberId ? { ...b, approvalStatus: 'approved', availability: 'available' } : b
+        ),
+        notifications: [barberNotif, ...prev.notifications].slice(0, 80),
+      }));
+
+      if (firebaseEnabled) {
+        void fsResolveJoinRequest(barberId, true, [barberNotif]);
+      }
+    },
+    [canEditShop, commitState, firebaseEnabled, prefs.signedInBarberId, state.barbers, state.shop.name]
+  );
+
+  const rejectBarberJoinRequest = useCallback(
+    (barberId: string) => {
+      if (!canEditShop(prefs.signedInBarberId)) return;
+      const target = state.barbers.find((b) => b.id === barberId);
+      if (!target) return;
+
+      const barberNotif: AppNotification = {
+        id: makeId('notif'),
+        recipientType: 'barber',
+        recipientBarberId: barberId,
+        title: {
+          en: 'Join Request Declined',
+          ar: 'تم رفض طلب الانضمام',
+          fr: 'Demande Refusée',
+        },
+        message: {
+          en: `Your request to join ${state.shop.name || 'the shop'} was not approved.`,
+          ar: `لم تتم الموافقة على طلب انضمامك إلى ${state.shop.name || 'الصالون'}.`,
+          fr: `Votre demande pour rejoindre ${state.shop.name || 'le salon'} a été refusée.`,
+        },
+        createdAt: Date.now(),
+        read: false,
+        category: 'join_request',
+      };
+
+      commitState((prev) => ({
+        ...prev,
+        barbers: prev.barbers.filter((b) => b.id !== barberId),
+        notifications: [barberNotif, ...prev.notifications].slice(0, 80),
+      }));
+
+      if (firebaseEnabled) {
+        void fsResolveJoinRequest(barberId, false, [barberNotif]);
+      }
+    },
+    [canEditShop, commitState, firebaseEnabled, prefs.signedInBarberId, state.barbers, state.shop.name]
   );
 
   // Barber Operations
@@ -603,7 +751,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const completeCurrentClient = useCallback(
     (barberId: string) => {
-      const barber = state.barbers.find((b) => b.id === barberId);
+      const barber = approvedBarbers.find((b) => b.id === barberId);
       const barberQueue = state.liveQueue.filter((t) => t.barberId === barberId);
       if (barberQueue.length === 0) return;
 
@@ -637,12 +785,12 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void fsDeleteQueueTicketWithEffects(completedTicket.id, completedRecord, promoNotifs);
       }
     },
-    [commitState, firebaseEnabled, state.barbers, state.liveQueue]
+    [approvedBarbers, commitState, firebaseEnabled, state.liveQueue]
   );
 
   const skipNoShowClient = useCallback(
     (barberId: string, ticketId: string) => {
-      const barber = state.barbers.find((b) => b.id === barberId);
+      const barber = approvedBarbers.find((b) => b.id === barberId);
       const target = state.liveQueue.find((t) => t.id === ticketId && t.barberId === barberId);
       if (!target) return;
 
@@ -691,7 +839,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void fsDeleteQueueTicketWithEffects(ticketId, null, allNotifs);
       }
     },
-    [commitState, firebaseEnabled, state.barbers, state.liveQueue]
+    [approvedBarbers, commitState, firebaseEnabled, state.liveQueue]
   );
 
   const markTicketArrived = useCallback(
@@ -796,6 +944,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!canEditShop(prefs.signedInBarberId)) return;
       if (state.shop.status === status) return;
 
+      const shopLabel = state.shop.name.trim() || 'Fadeline';
       const statusLabel = {
         en: status === 'open' ? 'Open Now' : status === 'temp_closed' ? 'Temporarily Closed' : 'Closed',
         ar: status === 'open' ? 'مفتوح الآن' : status === 'temp_closed' ? 'مغلق مؤقتاً' : 'مغلق',
@@ -811,9 +960,9 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           fr: `Statut du Salon : ${statusLabel.fr}`,
         },
         message: {
-          en: `${state.shop.name} is now ${statusLabel.en}.`,
-          ar: `أصبح صالون ${state.shop.name} الآن: ${statusLabel.ar}.`,
-          fr: `${state.shop.name} est maintenant : ${statusLabel.fr}.`,
+          en: `${shopLabel} is now ${statusLabel.en}.`,
+          ar: `أصبح صالون ${shopLabel} الآن: ${statusLabel.ar}.`,
+          fr: `${shopLabel} est maintenant : ${statusLabel.fr}.`,
         },
         createdAt: Date.now(),
         read: false,
@@ -928,7 +1077,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return { ok: false, reason: 'INVALID_INPUT' };
       }
 
-      const targetBarber = state.barbers.find((b) => b.id === barberId) ?? state.barbers[0];
+      const targetBarber = approvedBarbers.find((b) => b.id === barberId) ?? approvedBarbers[0];
       if (!targetBarber) {
         return { ok: false, reason: 'INVALID_INPUT' };
       }
@@ -1017,12 +1166,12 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ok: true, ticketNumber: assignedPos, barberName: assignedBarberName };
     },
     [
+      approvedBarbers,
       commitState,
       firebaseEnabled,
       hasAnyActiveClientRequest,
       prefs.clientId,
       prefs.clientName,
-      state.barbers,
       state.liveQueue,
       state.services,
       state.shop.status,
@@ -1045,7 +1194,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return { ok: false, reason: 'INVALID_INPUT' };
       }
 
-      const targetBarber = state.barbers.find((b) => b.id === barberId) ?? state.barbers[0];
+      const targetBarber = approvedBarbers.find((b) => b.id === barberId) ?? approvedBarbers[0];
       if (!targetBarber) {
         return { ok: false, reason: 'INVALID_INPUT' };
       }
@@ -1120,12 +1269,12 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ok: true, barberName: assignedBarberName };
     },
     [
+      approvedBarbers,
       commitState,
       firebaseEnabled,
       hasAnyActiveClientRequest,
       prefs.clientId,
       prefs.clientName,
-      state.barbers,
       state.services,
       updatePrefs,
     ]
@@ -1175,7 +1324,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const ticket = state.liveQueue.find((t) => t.id === ticketId);
       if (!ticket) return;
 
-      const barber = state.barbers.find((b) => b.id === ticket.barberId);
+      const barber = approvedBarbers.find((b) => b.id === ticket.barberId);
       const updatedLiveQueue = state.liveQueue.filter((t) => t.id !== ticketId);
       const remainingForBarber = updatedLiveQueue.filter((t) => t.barberId === ticket.barberId);
 
@@ -1218,7 +1367,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void fsDeleteQueueTicketWithEffects(ticketId, null, allNotifs);
       }
     },
-    [commitState, firebaseEnabled, state.barbers, state.liveQueue]
+    [approvedBarbers, commitState, firebaseEnabled, state.liveQueue]
   );
 
   const cancelScheduledBooking = useCallback(
@@ -1258,6 +1407,7 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     getBarberQueue,
     getFastestAvailableBarber,
     currentBarber,
+    pendingJoinBarbers,
     clientActiveLiveTicket,
     clientActiveScheduled,
     hasAnyActiveClientRequest,
@@ -1269,6 +1419,8 @@ export const FadelineProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     signInBarberProfile,
     signOutBarber,
     registerNewBarber,
+    approveBarberJoinRequest,
+    rejectBarberJoinRequest,
     updateBarberProfile,
     completeCurrentClient,
     skipNoShowClient,
