@@ -9,19 +9,28 @@ export const BarberAuthScreen: React.FC = () => {
   const { state, t, getBarberRole, getBarberQueue, signInBarberProfile, registerNewBarber } =
     useFadeline();
 
-  const [shopCode, setShopCode] = useState(state.shop.code);
+  const isFreshShopSetup = !state.shop.code.trim() && state.shop.leadBarberId === null;
+
+  const [shopCode, setShopCode] = useState(state.shop.code || 'FDL-402');
   const [name, setName] = useState('');
   const [photoUrl, setPhotoUrl] = useState(BARBER_AVATAR_PRESETS[1]);
   const [claimLead, setClaimLead] = useState(state.shop.leadBarberId === null);
-  const [useDefaultSetup, setUseDefaultSetup] = useState(true);
+  const [useDefaultSetup, setUseDefaultSetup] = useState(false);
   const [customShopName, setCustomShopName] = useState(state.shop.name);
   const [customLeadPhone, setCustomLeadPhone] = useState(state.shop.leadPhone);
   const [customOpenTime, setCustomOpenTime] = useState(state.shop.openTime);
   const [customCloseTime, setCustomCloseTime] = useState(state.shop.closeTime);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const isCodeValid = shopCode.trim().toUpperCase() === state.shop.code.trim().toUpperCase();
+  const normalizedInputCode = shopCode.trim().toUpperCase();
+  const normalizedStoredCode = state.shop.code.trim().toUpperCase();
+
+  const isCodeValid = isFreshShopSetup
+    ? normalizedInputCode.length >= 3
+    : normalizedInputCode === normalizedStoredCode && normalizedStoredCode.length > 0;
+
   const isLeadLocked = state.shop.leadBarberId !== null;
+  const shopDisplayName = state.shop.name.trim() || 'Fadeline';
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -52,20 +61,23 @@ export const BarberAuthScreen: React.FC = () => {
       return;
     }
 
+    const willClaimLead = !isLeadLocked && claimLead;
+    const shopSetupPayload =
+      willClaimLead && (!useDefaultSetup || isFreshShopSetup)
+        ? {
+            name: customShopName.trim() || state.shop.name.trim() || 'Fadeline Shop',
+            leadPhone: customLeadPhone.trim() || state.shop.leadPhone,
+            openTime: customOpenTime,
+            closeTime: customCloseTime,
+          }
+        : undefined;
+
     const res = registerNewBarber({
-      shopCode,
+      shopCode: normalizedInputCode,
       name,
       photoUrl,
-      claimLead: !isLeadLocked && claimLead,
-      customShopSetup:
-        !isLeadLocked && claimLead && !useDefaultSetup
-          ? {
-              name: customShopName.trim() || state.shop.name,
-              leadPhone: customLeadPhone.trim() || state.shop.leadPhone,
-              openTime: customOpenTime,
-              closeTime: customCloseTime,
-            }
-          : undefined,
+      claimLead: willClaimLead,
+      customShopSetup: shopSetupPayload,
     });
 
     if (!res.ok) {
@@ -81,7 +93,7 @@ export const BarberAuthScreen: React.FC = () => {
       <section className="rounded-3xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#FFFFFF] dark:bg-[#181B20] p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <Avatar src={state.shop.photoUrl} alt={state.shop.name} size="lg" rounded="2xl" />
+            <Avatar src={state.shop.photoUrl} alt={shopDisplayName} size="lg" rounded="2xl" />
             <div>
               <h1 className="font-display text-xl sm:text-2xl font-bold text-[#111827] dark:text-[#F3F4F6]">
                 {t.barberConnectTitle}
@@ -91,7 +103,7 @@ export const BarberAuthScreen: React.FC = () => {
               </p>
             </div>
           </div>
-          <ShopStatusBadge />
+          {normalizedStoredCode && <ShopStatusBadge />}
         </div>
 
         <div className="mt-5">
@@ -129,55 +141,61 @@ export const BarberAuthScreen: React.FC = () => {
             {t.selectProfileHint}
           </p>
 
-          <div className="space-y-2.5">
-            {state.barbers.map((barber) => {
-              const role = getBarberRole(barber.id);
-              const qCount = getBarberQueue(barber.id).length;
-              const roleLabel =
-                role === 'lead'
-                  ? t.roleLead
-                  : role === 'acting_lead'
-                  ? t.roleActingLead
-                  : t.roleTeam;
+          {state.barbers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] p-6 text-center text-xs text-[#4B5563] dark:text-[#9CA3AF]">
+              لا يوجد حلاقون مسجلون بعد. ابدأ بإنشاء حساب الحلاق الرئيسي من النموذج المجاور.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {state.barbers.map((barber) => {
+                const role = getBarberRole(barber.id);
+                const qCount = getBarberQueue(barber.id).length;
+                const roleLabel =
+                  role === 'lead'
+                    ? t.roleLead
+                    : role === 'acting_lead'
+                    ? t.roleActingLead
+                    : t.roleTeam;
 
-              return (
-                <button
-                  key={barber.id}
-                  type="button"
-                  onClick={() => handleSelectProfile(barber.id)}
-                  className="w-full min-h-[64px] p-3 rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] hover:border-[#B5891E] dark:hover:border-[#D4AF37] transition-colors flex items-center justify-between gap-3 text-start cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Avatar src={barber.photoUrl} alt={barber.name} size="md" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#111827] dark:text-[#F3F4F6] truncate">
-                        {barber.name}
-                      </p>
-                      <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF] mt-0.5 flex items-center gap-1.5">
-                        <span
-                          className={
-                            role === 'lead'
-                              ? 'font-semibold text-[#B5891E] dark:text-[#D4AF37]'
-                              : ''
-                          }
-                        >
-                          {roleLabel}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono-num">
-                          {qCount} {t.waitingCount}
-                        </span>
-                      </p>
+                return (
+                  <button
+                    key={barber.id}
+                    type="button"
+                    onClick={() => handleSelectProfile(barber.id)}
+                    className="w-full min-h-[64px] p-3 rounded-2xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] hover:border-[#B5891E] dark:hover:border-[#D4AF37] transition-colors flex items-center justify-between gap-3 text-start cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar src={barber.photoUrl} alt={barber.name} size="md" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#111827] dark:text-[#F3F4F6] truncate">
+                          {barber.name}
+                        </p>
+                        <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF] mt-0.5 flex items-center gap-1.5">
+                          <span
+                            className={
+                              role === 'lead'
+                                ? 'font-semibold text-[#B5891E] dark:text-[#D4AF37]'
+                                : ''
+                            }
+                          >
+                            {roleLabel}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-num">
+                            {qCount} {t.waitingCount}
+                          </span>
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  {role === 'lead' && (
-                    <ShieldCheck className="w-4 h-4 text-[#B5891E] dark:text-[#D4AF37] shrink-0" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    {role === 'lead' && (
+                      <ShieldCheck className="w-4 h-4 text-[#B5891E] dark:text-[#D4AF37] shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Register New Barber */}
@@ -309,7 +327,7 @@ export const BarberAuthScreen: React.FC = () => {
                   </button>
                 </div>
 
-                {!useDefaultSetup && (
+                {(!useDefaultSetup || isFreshShopSetup) && (
                   <div className="space-y-2.5">
                     <input
                       type="text"
