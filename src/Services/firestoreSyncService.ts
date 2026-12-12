@@ -224,6 +224,7 @@ export async function fsRegisterBarberTx(
   newBarber: BarberProfile,
   claimLead: boolean,
   customShopSetup?: Partial<ShopConfig>,
+  joinNotification?: AppNotification | null,
   shopId = FIRESTORE_SHOP_ID
 ): Promise<void> {
   const db = getFirestoreDb();
@@ -234,9 +235,22 @@ export async function fsRegisterBarberTx(
     await runTransaction(db, async (tx) => {
       const shopRef = doc(db, 'shops', shopId);
       const shopSnap = await tx.get(shopRef);
-      if (!shopSnap.exists()) return;
-      const shop = shopSnap.data() as ShopConfig;
 
+      if (!shopSnap.exists()) {
+        if (customShopSetup) {
+          tx.set(shopRef, {
+            ...customShopSetup,
+            leadBarberId: claimLead ? newBarber.id : null,
+          });
+        }
+        tx.set(doc(db, paths.barbersCol, newBarber.id), newBarber);
+        if (joinNotification) {
+          tx.set(doc(db, paths.notificationsCol, joinNotification.id), joinNotification);
+        }
+        return;
+      }
+
+      const shop = shopSnap.data() as ShopConfig;
       const canClaimLead = shop.leadBarberId === null && claimLead;
       if (canClaimLead) {
         tx.update(shopRef, {
@@ -245,6 +259,9 @@ export async function fsRegisterBarberTx(
         });
       }
       tx.set(doc(db, paths.barbersCol, newBarber.id), newBarber);
+      if (joinNotification) {
+        tx.set(doc(db, paths.notificationsCol, joinNotification.id), joinNotification);
+      }
     });
   } catch (error) {
     handleFirestoreError(error, FirestoreOperationType.WRITE, paths.barbersCol);
@@ -263,6 +280,37 @@ export async function fsUpdateBarber(
     await updateDoc(doc(db, getShopPath(shopId).barbersCol, barberId), patch);
   } catch (error) {
     handleFirestoreError(error, FirestoreOperationType.UPDATE, path);
+  }
+}
+
+export async function fsResolveJoinRequest(
+  barberId: string,
+  approved: boolean,
+  notifications: AppNotification[] = [],
+  shopId = FIRESTORE_SHOP_ID
+): Promise<void> {
+  const db = getFirestoreDb();
+  if (!db) return;
+  const paths = getShopPath(shopId);
+  const barberRef = doc(db, paths.barbersCol, barberId);
+
+  try {
+    const batch = writeBatch(db);
+    if (approved) {
+      batch.update(barberRef, { approvalStatus: 'approved', availability: 'available' });
+    } else {
+      batch.delete(barberRef);
+    }
+    notifications.forEach((n) => {
+      batch.set(doc(db, paths.notificationsCol, n.id), n);
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      approved ? FirestoreOperationType.UPDATE : FirestoreOperationType.DELETE,
+      `${paths.barbersCol}/${barberId}`
+    );
   }
 }
 
@@ -500,21 +548,4 @@ export async function fsDeleteScheduledBooking(
 export async function fsMarkNotificationsRead(
   notificationIds: string[],
   shopId = FIRESTORE_SHOP_ID
-): Promise<void> {
-  const db = getFirestoreDb();
-  if (!db || notificationIds.length === 0) return;
-  const paths = getShopPath(shopId);
-
-  try {
-    const batch = writeBatch(db);
-    notificationIds.forEach((id) => {
-      batch.update(doc(db, paths.notificationsCol, id), { read: true });
-    });
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, FirestoreOperationType.UPDATE, paths.notificationsCol);
-  }
-}
-
-// Re-export setDoc cleanly if needed for future extensions
-export { setDoc };
+):
