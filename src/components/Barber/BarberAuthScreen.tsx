@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, KeyRound, Lock, ShieldCheck, Upload, UserPlus } from 'lucide-react';
+import { Check, Clock, KeyRound, Lock, ShieldCheck, Upload, UserPlus } from 'lucide-react';
 import { BARBER_AVATAR_PRESETS, resizeImageFileToDataUrl } from '../../services/shopSyncService';
 import { useFadeline } from '../../store/useFadelineStore';
 import { Avatar } from '../shared/Avatar';
@@ -21,6 +21,7 @@ export const BarberAuthScreen: React.FC = () => {
   const [customOpenTime, setCustomOpenTime] = useState(state.shop.openTime);
   const [customCloseTime, setCustomCloseTime] = useState(state.shop.closeTime);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
 
   const normalizedInputCode = shopCode.trim().toUpperCase();
   const normalizedStoredCode = state.shop.code.trim().toUpperCase();
@@ -31,6 +32,7 @@ export const BarberAuthScreen: React.FC = () => {
 
   const isLeadLocked = state.shop.leadBarberId !== null;
   const shopDisplayName = state.shop.name.trim() || 'Fadeline';
+  const approvedBarbers = state.barbers.filter((b) => b.approvalStatus !== 'pending');
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -43,17 +45,22 @@ export const BarberAuthScreen: React.FC = () => {
 
   const handleSelectProfile = (barberId: string) => {
     if (!isCodeValid) {
-      setErrorMsg(t.invalidShopCode);
+      setErrorMsg('لا يوجد صالون مسجل بهذا الكود حالياً، يرجى التحقق من الكود.');
       return;
     }
     setErrorMsg(null);
+    setPendingNotice(null);
     signInBarberProfile(barberId);
   };
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isFreshShopSetup && !normalizedStoredCode) {
+      setErrorMsg('لا يوجد صالون مسجل بهذا الكود حالياً، يرجى إنشاء صالون أولاً.');
+      return;
+    }
     if (!isCodeValid) {
-      setErrorMsg(t.invalidShopCode);
+      setErrorMsg('لا يوجد صالون مسجل بهذا الكود حالياً، تأكد من كود الصالون.');
       return;
     }
     if (!name.trim()) {
@@ -81,10 +88,19 @@ export const BarberAuthScreen: React.FC = () => {
     });
 
     if (!res.ok) {
-      setErrorMsg(t.invalidShopCode);
+      setErrorMsg('لا يوجد صالون مسجل بهذا الكود حالياً، تأكد من كود الصالون.');
       return;
     }
+
     setErrorMsg(null);
+    if (res.pending) {
+      setPendingNotice(
+        `تم إرسال طلب انضمام "${name.trim()}" إلى الصالون (${normalizedInputCode}) وحالته الآن (pending) بانتظار موافقة الحلاق الرئيسي في الإشعارات.`
+      );
+      setName('');
+    } else {
+      setPendingNotice(null);
+    }
   };
 
   return (
@@ -128,6 +144,12 @@ export const BarberAuthScreen: React.FC = () => {
               {errorMsg}
             </p>
           )}
+          {pendingNotice && (
+            <div className="mt-3 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 py-2.5 text-xs font-semibold text-[#B45309] dark:text-[#FBBF24] flex items-center gap-2">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>{pendingNotice}</span>
+            </div>
+          )}
         </div>
       </section>
 
@@ -141,13 +163,13 @@ export const BarberAuthScreen: React.FC = () => {
             {t.selectProfileHint}
           </p>
 
-          {state.barbers.length === 0 ? (
+          {approvedBarbers.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] p-6 text-center text-xs text-[#4B5563] dark:text-[#9CA3AF]">
-              لا يوجد حلاقون مسجلون بعد. ابدأ بإنشاء حساب الحلاق الرئيسي من النموذج المجاور.
+              لا يوجد حلاقون معتمدون بعد. ابدأ بإنشاء حساب الحلاق الرئيسي من النموذج المجاور.
             </div>
           ) : (
             <div className="space-y-2.5">
-              {state.barbers.map((barber) => {
+              {approvedBarbers.map((barber) => {
                 const role = getBarberRole(barber.id);
                 const qCount = getBarberQueue(barber.id).length;
                 const roleLabel =
@@ -354,7 +376,7 @@ export const BarberAuthScreen: React.FC = () => {
                         type="time"
                         value={customCloseTime}
                         onChange={(e) => setCustomCloseTime(e.target.value)}
-                        className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E7EB] dark:border-[#262A33] bg-[#F6F7F9] dark:bg-[#0F1115] text-sm font-mono-num"
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E7EB] dark:border-[#262A37] bg-[#F6F7F9] dark:bg-[#0F1115] text-sm font-mono-num"
                       />
                     </div>
                   </div>
